@@ -69,6 +69,10 @@ $livros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     <th>Ano</th>
                     <th>Quantidade total</th>
                     <th>Disponíveis</th>
+
+                    <?php if (in_array($_SESSION['tipo'] ?? '', ['admin', 'professor'], true)): ?>
+                        <th>Ações</th>
+                    <?php endif; ?>
                 </tr>
             </thead>
 
@@ -100,6 +104,16 @@ $livros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 <?= (int) $livro['quantidade_disponivel'] ?>
                             </td>
 
+                            <?php if (in_array($_SESSION['tipo'] ?? '', ['admin', 'professor'], true)): ?>
+
+                                <td>
+                                    <a href="form.php?id=<?= (int) $livro['id'] ?>">
+                                        Editar
+                                    </a>
+                                </td>
+
+                            <?php endif; ?>
+
                         </tr>
 
                     <?php endforeach; ?>
@@ -107,7 +121,7 @@ $livros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 <?php else: ?>
 
                     <tr>
-                        <td colspan="5">
+                        <td colspan="<?= in_array($_SESSION['tipo'] ?? '', ['admin', 'professor'], true) ? 6 : 5 ?>">
                             Nenhum livro cadastrado.
                         </td>
                     </tr>
