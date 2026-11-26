@@ -17,11 +17,19 @@ $usuario = [
 $mensagem = '';
 $tipoMensagem = '';
 
-// Carrega os dados padrão do formulário
-if ($id) {
+// Verifica se o ID foi informado
+if (!$id) {
+    $mensagem = 'ID do usuário não informado.';
+    $tipoMensagem = 'erro';
+} else {
+
+    // Localiza o usuário no banco de dados
     $stmt = $pdo->prepare(
-        'SELECT * FROM usuarios WHERE id = :id'
+        'SELECT id, nome, email, tipo, status
+         FROM usuarios
+         WHERE id = :id'
     );
+
     $stmt->execute(['id' => $id]);
 
     $usuarioEncontrado = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -36,7 +44,7 @@ if ($id) {
 }
 
 // Processa o formulário
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id) {
 
     $nome = trim($_POST['nome'] ?? '');
     $email = trim($_POST['email'] ?? '');
@@ -53,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ];
 
     // Validação dos campos obrigatórios
-    if (empty($nome) || empty($email) || empty($senha)) {
+    if (empty($nome) || empty($email)) {
 
         $mensagem = 'Preencha todos os campos obrigatórios.';
         $tipoMensagem = 'erro';
@@ -75,53 +83,87 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     } else {
 
-        // Verifica se o e-mail já está cadastrado
+        // Verifica se o e-mail pertence a outro usuário
         $stmt = $pdo->prepare(
-            'SELECT id FROM usuarios WHERE email = :email'
+            'SELECT id
+             FROM usuarios
+             WHERE email = :email
+             AND id <> :id'
         );
 
-        $stmt->execute(['email' => $email]);
+        $stmt->execute([
+            'email' => $email,
+            'id' => $id
+        ]);
 
         if ($stmt->fetch()) {
 
-            $mensagem = 'Este e-mail já está cadastrado.';
+            $mensagem = 'Este e-mail já está cadastrado por outro usuário.';
             $tipoMensagem = 'erro';
 
         } else {
 
-            // Protege a senha antes de armazenar
-            $senhaHash = password_hash($senha, PASSWORD_DEFAULT);
+            // Verifica se uma nova senha foi informada
+            if (!empty($senha)) {
 
-            // Insere o novo usuário no banco de dados
-            $stmt = $pdo->prepare(
-                'INSERT INTO usuarios (nome, email, senha, tipo, status)
-                 VALUES (:nome, :email, :senha, :tipo, :status)'
-            );
+                // Protege a nova senha
+                $senhaHash = password_hash($senha, PASSWORD_DEFAULT);
 
-            $resultado = $stmt->execute([
-                'nome' => $nome,
-                'email' => $email,
-                'senha' => $senhaHash,
-                'tipo' => $tipo,
-                'status' => $status
-            ]);
+                // Atualiza os dados incluindo a senha
+                $stmt = $pdo->prepare(
+                    'UPDATE usuarios
+                     SET nome = :nome,
+                         email = :email,
+                         tipo = :tipo,
+                         status = :status,
+                         senha = :senha
+                     WHERE id = :id'
+                );
 
-            if ($resultado) {
-
-                $mensagem = 'Usuário cadastrado com sucesso!';
-                $tipoMensagem = 'sucesso';
-
-                // Limpa os campos após o cadastro
-                $usuario = [
-                    'nome' => '',
-                    'email' => '',
-                    'tipo' => 'aluno',
-                    'status' => 'ativo'
-                ];
+                $resultado = $stmt->execute([
+                    'nome' => $nome,
+                    'email' => $email,
+                    'tipo' => $tipo,
+                    'status' => $status,
+                    'senha' => $senhaHash,
+                    'id' => $id
+                ]);
 
             } else {
 
-                $mensagem = 'Não foi possível cadastrar o usuário.';
+                // Atualiza os dados sem modificar a senha
+                $stmt = $pdo->prepare(
+                    'UPDATE usuarios
+                     SET nome = :nome,
+                         email = :email,
+                         tipo = :tipo,
+                         status = :status
+                     WHERE id = :id'
+                );
+
+                $resultado = $stmt->execute([
+                    'nome' => $nome,
+                    'email' => $email,
+                    'tipo' => $tipo,
+                    'status' => $status,
+                    'id' => $id
+                ]);
+            }
+
+            if ($resultado) {
+
+                $mensagem = 'Usuário atualizado com sucesso!';
+                $tipoMensagem = 'sucesso';
+
+                // Atualiza os dados exibidos no formulário
+                $usuario['nome'] = $nome;
+                $usuario['email'] = $email;
+                $usuario['tipo'] = $tipo;
+                $usuario['status'] = $status;
+
+            } else {
+
+                $mensagem = 'Não foi possível atualizar o usuário.';
                 $tipoMensagem = 'erro';
             }
         }
@@ -136,7 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Novo usuário</title>
+    <title>Editar usuário</title>
 
     <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
@@ -149,7 +191,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <div class="card">
 
-        <h1>Novo usuário</h1>
+        <h1>Editar usuário</h1>
 
         <?php if (!empty($mensagem)): ?>
             <div class="alert <?= htmlspecialchars($tipoMensagem) ?>">
@@ -157,72 +199,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         <?php endif; ?>
 
-        <form method="post">
+        <?php if ($id): ?>
 
-            <label for="nome">Nome</label>
-            <input
-                type="text"
-                id="nome"
-                name="nome"
-                value="<?= htmlspecialchars($usuario['nome']) ?>"
-                required
-            >
+            <form method="post">
 
-            <label for="email">E-mail</label>
-            <input
-                type="email"
-                id="email"
-                name="email"
-                value="<?= htmlspecialchars($usuario['email']) ?>"
-                required
-            >
+                <label for="nome">Nome</label>
+                <input
+                    type="text"
+                    id="nome"
+                    name="nome"
+                    value="<?= htmlspecialchars($usuario['nome']) ?>"
+                    required
+                >
 
-            <label for="senha">Senha</label>
-            <input
-                type="password"
-                id="senha"
-                name="senha"
-                required
-            >
+                <label for="email">E-mail</label>
+                <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    value="<?= htmlspecialchars($usuario['email']) ?>"
+                    required
+                >
 
-            <label for="tipo">Tipo</label>
-            <select id="tipo" name="tipo">
+                <label for="senha">Nova senha</label>
+                <input
+                    type="password"
+                    id="senha"
+                    name="senha"
+                    placeholder="Deixe em branco para manter a senha atual"
+                >
 
-                <option value="aluno"
-                    <?= $usuario['tipo'] === 'aluno' ? 'selected' : '' ?>>
-                    Aluno
-                </option>
+                <label for="tipo">Tipo</label>
+                <select id="tipo" name="tipo">
 
-                <option value="professor"
-                    <?= $usuario['tipo'] === 'professor' ? 'selected' : '' ?>>
-                    Professor
-                </option>
+                    <option value="aluno"
+                        <?= $usuario['tipo'] === 'aluno' ? 'selected' : '' ?>>
+                        Aluno
+                    </option>
 
-                <option value="admin"
-                    <?= $usuario['tipo'] === 'admin' ? 'selected' : '' ?>>
-                    Administrador
-                </option>
+                    <option value="professor"
+                        <?= $usuario['tipo'] === 'professor' ? 'selected' : '' ?>>
+                        Professor
+                    </option>
 
-            </select>
+                    <option value="admin"
+                        <?= $usuario['tipo'] === 'admin' ? 'selected' : '' ?>>
+                        Administrador
+                    </option>
 
-            <label for="status">Status</label>
-            <select id="status" name="status">
+                </select>
 
-                <option value="ativo"
-                    <?= $usuario['status'] === 'ativo' ? 'selected' : '' ?>>
-                    Ativo
-                </option>
+                <label for="status">Status</label>
+                <select id="status" name="status">
 
-                <option value="bloqueado"
-                    <?= $usuario['status'] === 'bloqueado' ? 'selected' : '' ?>>
-                    Bloqueado
-                </option>
+                    <option value="ativo"
+                        <?= $usuario['status'] === 'ativo' ? 'selected' : '' ?>>
+                        Ativo
+                    </option>
 
-            </select>
+                    <option value="bloqueado"
+                        <?= $usuario['status'] === 'bloqueado' ? 'selected' : '' ?>>
+                        Bloqueado
+                    </option>
 
-            <button type="submit">Salvar</button>
+                </select>
 
-        </form>
+                <button type="submit">Salvar alterações</button>
+
+            </form>
+
+        <?php endif; ?>
 
     </div>
 
